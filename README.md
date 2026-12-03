@@ -1,4 +1,4 @@
-# audio-metadata-guesser
+🔊  **audio-metadata-guesser** [![npm](https://img.shields.io/npm/v/audio-metadata-guesser.svg)](https://www.npmjs.com/package/audio-metadata-guesser)
 
 A command-line tool that estimates music's tempo and guesses its genres from its audio. It uses [Essentia](https://essentia.upf.edu) (through [essentia.js](https://github.com/MTG/essentia.js)) and the Discogs-EffNet models by the Music Technology Group of Universitat Pompeu Fabra, run with [ONNX Runtime](https://onnxruntime.ai).
 
