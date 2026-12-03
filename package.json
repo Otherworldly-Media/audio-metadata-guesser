@@ -1,0 +1,58 @@
+{
+  "name": "audio-metadata-guesser",
+  "description": "🔊 Command-line tool that estimates music's tempo and guesses its genres from its audio.",
+  "author": "Otherworldly Media <kethinov@gmail.com>",
+  "contributors": [
+    {
+      "name": "Contributors",
+      "url": "https://github.com/Otherworldly-Media/audio-metadata-guesser/graphs/contributors"
+    }
+  ],
+  "version": "1.0.0",
+  "files": [
+    "bin",
+    "lib",
+    "*.md"
+  ],
+  "homepage": "https://github.com/Otherworldly-Media/audio-metadata-guesser",
+  "license": "AGPL-3.0-or-later",
+  "bin": {
+    "audio-metadata-guesser": "bin/audio-metadata-guesser.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "essentia.js": "0.1.3",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "5.3.0",
+    "standard": "17.1.2"
+  },
+  "allowScripts": {
+    "ffmpeg-static@5.3.0": true,
+    "protobufjs": false
+  },
+  "scripts": {
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"bin/**\" --test-coverage-include=\"lib/**\" \"test/**/*.test.js\"",
+    "lint": "standard",
+    "precoverage": "node test/fetchModels.js",
+    "pretest": "node test/fetchModels.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Otherworldly-Media/audio-metadata-guesser.git"
+  },
+  "keywords": [
+    "bpm",
+    "tempo",
+    "beat detection",
+    "genre",
+    "music classification",
+    "essentia",
+    "audio analysis",
+    "cli"
+  ]
+}
