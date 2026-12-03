@@ -1,0 +1,27 @@
+on: [push, pull_request]
+name: CI
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false # show all CI failures
+      matrix:
+        node-version: [22.x, 24.x, 26.x]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      AUDIO_METADATA_GUESSER_MODELS: ${{ github.workspace }}/genre-models
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+      # the genre models are downloaded from UPF by `npm t` (see test/fetchModels.js) when they aren't cached; lib/models.js lists them
+      - uses: actions/cache@v6
+        with:
+          path: genre-models
+          key: genre-models-${{ hashFiles('lib/models.js') }}
+          enableCrossOsArchive: true
+      - run: npm ci
+      - run: npm run lint
+      - run: npm t
