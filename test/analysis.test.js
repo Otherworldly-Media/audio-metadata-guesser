@@ -2,7 +2,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { estimateBpm } = require('../lib/bpm')
-const { resample } = require('../lib/essentia')
+const { getEssentia, compute, resample } = require('../lib/essentia')
 const { guessGenres } = require('../lib/genres')
 const { MODELS, NEEDS_MODELS, clicks } = require('./helpers')
 
@@ -15,6 +15,23 @@ test('tempos are estimated from audio at any sample rate', () => {
 test('too little audio, or silence, has no tempo', () => {
   assert.strictEqual(estimateBpm(clicks(120, 5)), 0)
   assert.strictEqual(estimateBpm(new Float32Array(44100 * 20)), 0)
+})
+
+test('tempos are estimated from only as much audio as essentia has the memory for', () => {
+  for (const rate of [44100, 22050]) {
+    // (15 seconds of clicks at 90, then 45 at 128)
+    const audio = new Float32Array(60 * rate)
+    audio.set(clicks(90, 15, rate))
+    audio.set(clicks(128, 45, rate), 15 * rate)
+    assert.ok(Math.abs(estimateBpm(audio, rate, 15) - 90) < 1.5, `${rate} Hz`)
+    assert.ok(Math.abs(estimateBpm(audio, rate) - 128) < 1.5, `${rate} Hz`)
+  }
+})
+
+test('an algorithm of essentia\'s that fails throws an error', () => {
+  const frame = getEssentia().arrayToVector(new Float32Array(100)) // (it takes 512 samples)
+  assert.throws(() => compute('TensorflowInputMusiCNN', frame), { name: 'Error', message: 'essentia\'s TensorflowInputMusiCNN failed on this audio' })
+  frame.delete()
 })
 
 test('resampling keeps a tone\'s pitch and loudness, and the audio\'s length, down or up', () => {
@@ -39,4 +56,14 @@ test('genres are guessed at any sample rate, every style scored and the surest f
   const resampled = await guessGenres(clicks(120, 20, 44100), { sampleRate: 44100, modelsDir: MODELS })
   assert.strictEqual(resampled.styles[0].name, heard.styles[0].name)
   assert.strictEqual(await guessGenres(clicks(120, 1, 16000), { modelsDir: MODELS }), null)
+})
+
+test('genres are guessed the same however many patches are run through the models at a time', { skip: NEEDS_MODELS }, async () => {
+  const audio = clicks(120, 20, 16000) // (19 patches)
+  const [whole, ...split] = await Promise.all([undefined, 1, 4].map(batch => guessGenres(audio, { modelsDir: MODELS, batch }))) // (at once, which loads the models once)
+  for (const heard of split) {
+    const scores = new Map(heard.styles.map(style => [style.name, style.score]))
+    assert.ok(whole.styles.every(style => Math.abs(style.score - scores.get(style.name)) < 1e-6))
+    assert.ok(Math.abs(heard.instrumental - whole.instrumental) < 1e-6)
+  }
 })
