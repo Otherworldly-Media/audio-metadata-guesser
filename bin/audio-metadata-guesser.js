@@ -17,7 +17,7 @@ usage:
 <file> is decoded with ffmpeg; - reads mono 32-bit float little-endian pcm from stdin instead
 
 options:
-  --start <seconds>        where in the file to start (default 0)
+  --start <seconds>        where in the audio to start (default 0)
   --duration <seconds>     how much of it to analyze (default 60; 0 for all of it)
   --sample-rate <hz>       the rate of pcm read from stdin (default 44100)
   --top <n>                how many styles to list (default 5; 0 for all of them)
@@ -30,6 +30,9 @@ options:
   -v, --version            the version
 
 the output is JSON, on stdout`
+
+// the commands, and how many arguments each takes
+const COMMANDS = new Map([['bpm', 1], ['genres', 1], ['analyze', 1], ['serve', 0], ['models', 1]])
 
 async function main () {
   const { values, positionals } = parseArgs({
@@ -51,8 +54,11 @@ async function main () {
   if (values.version) return console.log(version)
   const [command, argument] = positionals
   if (values.help || !command) return console.log(HELP)
+  if (!COMMANDS.has(command)) throw new Error(`there's no command called ${command}; see audio-metadata-guesser --help`)
+  const extra = positionals.slice(1 + COMMANDS.get(command))
+  if (extra.length) throw new Error(`${extra.join(' ')} wasn't expected after ${positionals.slice(0, -extra.length).join(' ')}; see audio-metadata-guesser --help`)
 
-  const { defaultModelsDir, defaultModelsUrl, fetchModels, modelsStatus } = require('../lib/models')
+  const { defaultModelsDir, defaultModelsUrl, fetchModels, modelsStatus, ensureModels } = require('../lib/models')
   const modelsDir = values['models-dir'] ? require('path').resolve(values['models-dir']) : defaultModelsDir()
   const download = !values['no-download']
   const url = values['models-url'] || defaultModelsUrl()
@@ -70,21 +76,28 @@ async function main () {
     }
     throw new Error('models takes fetch, status, or path')
   }
-  if (!['bpm', 'genres', 'analyze'].includes(command)) throw new Error(`there's no command called ${command}; see audio-metadata-guesser --help`)
   if (!argument) throw new Error(`${command} needs a file to analyze, or - for pcm on stdin`)
 
-  const number = (name) => {
-    const value = Number(values[name])
-    if (!Number.isFinite(value) || value < 0) throw new Error(`--${name} must be a number, 0 or more`)
+  // the options' numbers, all checked before anything's done
+  const number = (name, wanted, allowed) => {
+    const value = values[name].trim() ? Number(values[name]) : NaN // (an empty value isn't a number)
+    if (!Number.isFinite(value) || !allowed(value)) throw new Error(`--${name} must be ${wanted}`)
     return value
   }
+  const start = number('start', 'a number, 0 or more', value => value >= 0)
+  const duration = number('duration', 'a number, 0 or more', value => value >= 0)
+  const pcmRate = number('sample-rate', 'a number over 0', value => value > 0)
+  const top = number('top', 'a whole number, 0 or more', value => value >= 0 && Number.isInteger(value))
+
   const { decodeFile, readStream } = require('../lib/decode')
   const { estimateBpm, SAMPLE_RATE: BPM_RATE } = require('../lib/bpm')
   const { guessGenres, SAMPLE_RATE: GENRE_RATE } = require('../lib/genres')
-  const { ensureModels } = require('../lib/models')
+  if (command !== 'bpm') await ensureModels(modelsDir, { download, url, log }) // (first, so it fails at once when they're missing and can't be downloaded)
+
+  // the audio to analyze: a file's, decoded at `sampleRate`, or pcm from stdin, at --sample-rate, cut to --start and --duration as a file's is
   const fromStdin = argument === '-'
-  const stdin = fromStdin ? await readStream(process.stdin) : null
-  const audio = (sampleRate) => fromStdin ? { samples: stdin, sampleRate: number('sample-rate') } : decodeFile(argument, { sampleRate, start: number('start'), duration: number('duration'), ffmpeg: values.ffmpeg }).then(samples => ({ samples, sampleRate }))
+  const stdin = fromStdin ? await readStream(process.stdin, { first: Math.round(start * pcmRate), length: duration ? Math.round(duration * pcmRate) : Infinity }) : null
+  const audio = async (sampleRate) => fromStdin ? { samples: stdin, sampleRate: pcmRate } : { samples: await decodeFile(argument, { sampleRate, start, duration, ffmpeg: values.ffmpeg }), sampleRate }
 
   const result = {}
   if (command !== 'genres') {
@@ -92,10 +105,8 @@ async function main () {
     result.bpm = Math.round(estimateBpm(samples, sampleRate) * 10) / 10
   }
   if (command !== 'bpm') {
-    await ensureModels(modelsDir, { download, url, log })
     const { samples, sampleRate } = await audio(GENRE_RATE)
     const heard = await guessGenres(samples, { sampleRate, modelsDir })
-    const top = number('top')
     result.styles = heard ? (top ? heard.styles.slice(0, top) : heard.styles).map(({ name, score }) => ({ name, score: Math.round(score * 1000) / 1000 })) : null
     result.instrumental = heard ? Math.round(heard.instrumental * 1000) / 1000 : null
   }

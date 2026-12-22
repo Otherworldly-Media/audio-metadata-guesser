@@ -1,7 +1,34 @@
 on: [push, pull_request]
 name: CI
+permissions:
+  contents: read
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+  # downloads the genre models from UPF for the tests, unless they're cached
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - uses: actions/cache@v6
+        with:
+          path: genre-models
+          key: genre-models-${{ hashFiles('lib/models.js') }}
+          restore-keys: genre-models-
+          enableCrossOsArchive: true
+      - run: node bin/audio-metadata-guesser.js models fetch --models-dir genre-models
   test:
+    needs: models
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false # show all CI failures
@@ -16,12 +43,13 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-      # the genre models are downloaded from UPF by `npm t` (see test/fetchModels.js) when they aren't cached; lib/models.js lists them
+      # the genre models, from the models job; `npm t` downloads them if they aren't there (see test/fetchModels.js)
       - uses: actions/cache@v6
         with:
           path: genre-models
           key: genre-models-${{ hashFiles('lib/models.js') }}
+          restore-keys: genre-models- # (on Windows, lib/models.js has other line endings, so another hash)
           enableCrossOsArchive: true
       - run: npm ci
-      - run: npm run lint
+      # in CI, the tests fail when the genre models or ffmpeg aren't there (see test/helpers.js)
       - run: npm t

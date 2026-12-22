@@ -6,13 +6,19 @@ It was written for the [Fanfare](https://github.com/Otherworldly-Media/Fanfare-M
 
 ## What it does
 
-- **Tempo:** an estimate in beats per minute, from Essentia's [RhythmExtractor2013](https://essentia.upf.edu/reference/std_RhythmExtractor2013.html) beat tracker. Like any beat tracker, it can be off by half or double.
+- **Tempo:** an estimate in beats per minute, from Essentia's [RhythmExtractor2013](https://essentia.upf.edu/reference/std_RhythmExtractor2013.html) beat tracker. Like any beat tracker, it can be off by half or double. Only the first two hours of longer audio are used.
 - **Genres:** scores from 0 to 1 for each of the 400 Discogs music styles the model knows, named `Genre---Style` as Discogs names them (e.g. `Electronic---Synth-pop`). It also gives a score from 0 to 1 for how sure it is that the music is an instrumental.
 
 ## Requirements
 
 - Node.js 22 or later
 - [ffmpeg](https://ffmpeg.org), to analyze audio files. It isn't needed for raw PCM on stdin.
+
+## Install
+
+```bash
+npm i -g audio-metadata-guesser
+```
 
 ## Usage
 
@@ -56,13 +62,13 @@ The output is JSON on stdout:
 | `models status` | Prints whether the genre models are there, as JSON: `{ "dir", "complete", "missing" }` |
 | `models path` | Prints where the genre models are kept |
 
-`<file>` is decoded with ffmpeg. Use `-` instead to read mono 32-bit float little-endian PCM from stdin.
+`<file>` is decoded with ffmpeg. Use `-` instead to read mono 32-bit float little-endian PCM from stdin, which `--start` and `--duration` apply to as they do to a file. The answer is printed as soon as enough of it has been read, but the tool only exits when stdin closes.
 
 ### Options
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--start <seconds>` | `0` | Where in the file to start |
+| `--start <seconds>` | `0` | Where in the audio to start |
 | `--duration <seconds>` | `60` | How much of it to analyze (`0` for all of it) |
 | `--sample-rate <hz>` | `44100` | The sample rate of PCM read from stdin |
 | `--top <n>` | `5` | How many styles to list (`0` for all 400) |
@@ -89,11 +95,11 @@ Each answer is a line of JSON on stdout, in the order the requests were sent, wi
 - `{ "id": ..., "styles": [{ "name": ..., "score": ... }, ...], "instrumental": 0.87 }`, with every style unless `top` was given
 - `{ "id": ..., "error": "what went wrong" }`
 
-Audio at any sample rate is resampled to what the analysis needs: 44,100 Hz for tempo and 16,000 Hz for genres. Sending it at those rates skips that step. A request that can't be done gets an error answer and the next one is read as usual. A header line that isn't JSON ends the session, since where its PCM ends can't be known. The tool exits when stdin closes, once it has answered everything.
+Audio at any sample rate is resampled to what the analysis needs: 44,100 Hz for tempo and 16,000 Hz for genres. Sending it at those rates skips that step. A request that can't be done gets an error answer and the next one is read as usual. A header line that isn't a JSON object ends the session, since where its PCM ends can't be known. Requests can be sent before earlier ones are answered, but what's sent after a request is only read once it has been answered. The tool exits when stdin closes, once it has answered everything.
 
 ## The genre models
 
-The models aren't part of this tool. The first time genres are asked for, the tool downloads them from Universitat Pompeu Fabra into the models folder and checks each file against its SHA-256 hash. `audio-metadata-guesser models fetch` downloads them ahead of time.
+The models aren't part of this tool. The first time genres are asked for, the tool downloads them from Universitat Pompeu Fabra into the models folder and checks them against their SHA-256 hashes. `audio-metadata-guesser models fetch` downloads them ahead of time.
 
 A program that uses this tool can control when the download happens: check with `models status`, run `models fetch --progress` when it suits, and pass `--no-download` to `serve` so analysis never downloads anything. Several processes can download into the same folder at once; each writes to its own temporary file, and a file another process has finished is kept.
 

@@ -1,6 +1,7 @@
 {
   "name": "audio-metadata-guesser",
   "description": "🔊 Command-line tool that estimates music's tempo and guesses its genres from its audio.",
+  "version": "1.0.1",
   "author": "Otherworldly Media <kethinov@gmail.com>",
   "contributors": [
     {
@@ -8,17 +9,34 @@
       "url": "https://github.com/Otherworldly-Media/audio-metadata-guesser/graphs/contributors"
     }
   ],
-  "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/Otherworldly-Media/audio-metadata-guesser",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Otherworldly-Media/audio-metadata-guesser.git"
+  },
+  "funding": "https://www.paypal.com/paypalme/newport",
+  "keywords": [
+    "bpm",
+    "tempo",
+    "beat detection",
+    "genre",
+    "music classification",
+    "essentia",
+    "audio analysis",
+    "cli",
+    "music",
+    "audio",
+    "metadata"
+  ],
+  "bin": {
+    "audio-metadata-guesser": "bin/audio-metadata-guesser.js"
+  },
   "files": [
     "bin",
     "lib",
     "*.md"
   ],
-  "homepage": "https://github.com/Otherworldly-Media/audio-metadata-guesser",
-  "license": "AGPL-3.0-or-later",
-  "bin": {
-    "audio-metadata-guesser": "bin/audio-metadata-guesser.js"
-  },
   "engines": {
     "node": ">=22.0.0"
   },
@@ -35,24 +53,10 @@
     "protobufjs": false
   },
   "scripts": {
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"bin/**\" --test-coverage-include=\"lib/**\" \"test/**/*.test.js\"",
     "lint": "standard",
-    "precoverage": "node test/fetchModels.js",
     "pretest": "node test/fetchModels.js",
-    "test": "node --test \"test/**/*.test.js\""
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Otherworldly-Media/audio-metadata-guesser.git"
-  },
-  "keywords": [
-    "bpm",
-    "tempo",
-    "beat detection",
-    "genre",
-    "music classification",
-    "essentia",
-    "audio analysis",
-    "cli"
-  ]
+    "test": "node --test \"test/**/*.test.js\"",
+    "precoverage": "node test/fetchModels.js",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"bin/**\" --test-coverage-include=\"lib/**\" \"test/**/*.test.js\""
+  }
 }

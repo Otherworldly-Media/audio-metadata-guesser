@@ -2,8 +2,11 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
-const { MODELS, FFMPEG, NEEDS_MODELS, NEEDS_FFMPEG, clicks, bytesOf, writeWav, tempFolder, run, mirror } = require('./helpers')
+const { spawn } = require('child_process')
+const { FILES } = require('../lib/models')
+const { CLI, MODELS, FFMPEG, NEEDS_MODELS, NEEDS_FFMPEG, clicks, bytesOf, writeWav, tempFolder, run, mirror } = require('./helpers')
 
 const near = (bpm, expected) => Math.abs(bpm - expected) < 1.5
 
@@ -18,12 +21,22 @@ test('it says its version, and how it\'s used, with --help or no command', async
   }
 })
 
-test('it fails, saying why, on what it can\'t do', async () => {
+test('it fails, saying why, on what it can\'t do, before doing anything', async () => {
+  const nowhere = path.join(os.tmpdir(), 'audio-metadata-guesser-test-nothing-here')
   const cases = [
     [['tempo', 'x.mp3'], /no command called tempo/],
     [['bpm'], /bpm needs a file to analyze/],
     [['bpm', 'x.mp3', '--start=-1'], /--start must be a number, 0 or more/],
-    [['bpm', '-', '--sample-rate', 'fast'], /--sample-rate must be a number/],
+    [['bpm', '-', '--sample-rate', 'fast'], /--sample-rate must be a number over 0/],
+    [['bpm', '-', '--sample-rate', '0'], /--sample-rate must be a number over 0/],
+    [['genres', '-', '--top', '2.5'], /--top must be a whole number, 0 or more/],
+    [['genres', '-', '--top='], /--top must be a whole number, 0 or more/],
+    [['bpm', '-', '--duration='], /--duration must be a number, 0 or more/],
+    [['bpm', 'x.mp3', '--top', 'some'], /--top must be a whole number, 0 or more/], // (before decoding x.mp3)
+    [['analyze', 'x.mp3', '--models-dir', nowhere, '--no-download'], /genre models aren't in/], // (likewise)
+    [['bpm', 'x.mp3', 'y.mp3'], /y\.mp3 wasn't expected after bpm x\.mp3/],
+    [['serve', 'now'], /now wasn't expected after serve/],
+    [['models', 'path', 'here'], /here wasn't expected after models path/],
     [['models', 'delete'], /models takes fetch, status, or path/],
     [['bpm', '-', '--loud'], /Unknown option '--loud'/]
   ]
@@ -43,6 +56,66 @@ test('tempos are estimated from pcm on stdin, at the sample rate it says', async
   const at22 = await run(['bpm', '-', '--sample-rate', '22050'], { input: bytesOf(clicks(140, 30, 22050)) })
   assert.ok(near(JSON.parse(at22.stdout).bpm, 140))
   assert.deepStrictEqual(JSON.parse((await run(['bpm', '-'], { input: Buffer.alloc(0) })).stdout), { bpm: 0 })
+})
+
+test('pcm on stdin is cut to --start and --duration, as a file is', async () => {
+  for (const rate of [44100, 22050]) {
+    // (a minute and a half: 30 seconds of clicks at 90, then a minute at 128)
+    const audio = new Float32Array(90 * rate)
+    audio.set(clicks(90, 30, rate))
+    audio.set(clicks(128, 60, rate), 30 * rate)
+    const input = bytesOf(audio)
+    const bpm = async (...args) => JSON.parse((await run(['bpm', '-', '--sample-rate', String(rate), ...args], { input })).stdout).bpm
+    assert.ok(near(await bpm('--duration', '30'), 90), `${rate} Hz`)
+    assert.ok(near(await bpm('--start', '30'), 128), `${rate} Hz`)
+    assert.ok(near(await bpm('--start', '25', '--duration', '0'), 128), `${rate} Hz`)
+    assert.strictEqual(await bpm('--start', '100'), 0, `${rate} Hz`)
+  }
+})
+
+test('pcm on stdin is analyzed as soon as there\'s enough of it, and the rest is still read', { timeout: 20000 }, async t => {
+  const child = spawn(process.execPath, [CLI, 'bpm', '-', '--duration', '15'])
+  t.after(() => child.kill())
+  const closed = new Promise(resolve => child.on('close', resolve))
+  const errors = []
+  child.stdin.on('error', error => errors.push(error))
+  child.stdin.write(bytesOf(clicks(120, 20)))
+  await new Promise(resolve => child.stdout.once('data', resolve))
+  child.stdin.end(bytesOf(clicks(120, 60)))
+  assert.strictEqual(await closed, 0)
+  assert.deepStrictEqual(errors, [])
+})
+
+test('samples that aren\'t numbers are taken as silence', async () => {
+  const damaged = clicks(120, 30)
+  damaged[100000] = NaN
+  damaged[200000] = Infinity
+  assert.ok(near(JSON.parse((await run(['bpm', '-'], { input: bytesOf(damaged) })).stdout).bpm, 120))
+})
+
+test('genres are guessed from damaged audio, but not from audio in another format', { skip: NEEDS_MODELS }, async () => {
+  const genres = (input) => run(['genres', '-', '--sample-rate', '16000', '--top', '0', '--models-dir', MODELS], { input: bytesOf(input) })
+  const audio = clicks(120, 20, 16000)
+  const damaged = audio.slice()
+  damaged[100000] = NaN
+  const [whole, repaired] = [JSON.parse((await genres(audio)).stdout), JSON.parse((await genres(damaged)).stdout)]
+  assert.strictEqual(repaired.styles[0].name, whole.styles[0].name)
+  assert.ok([...repaired.styles.map(style => style.score), repaired.instrumental].every(Number.isFinite))
+  const { status, stdout, stderr } = await genres(Int16Array.from(audio, sample => sample * 32767))
+  assert.strictEqual(status, 1)
+  assert.strictEqual(stdout, '')
+  assert.match(stderr, /the genres can't be guessed from this audio.* is it 32-bit float pcm\?/)
+})
+
+test('a file with a colon in its name is decoded, given as a relative path', { skip: NEEDS_FFMPEG || (process.platform === 'win32' && 'windows doesn\'t allow colons in file names') }, async () => {
+  const folder = tempFolder()
+  try {
+    writeWav(path.join(folder.dir, '2001: A Space Odyssey.wav'), clicks(120, 15))
+    const { stdout } = await run(['bpm', '2001: A Space Odyssey.wav', '--ffmpeg', FFMPEG], { cwd: folder.dir })
+    assert.ok(near(JSON.parse(stdout).bpm, 120))
+  } finally {
+    folder.remove()
+  }
 })
 
 test('audio files are decoded with ffmpeg, from where --start says, for as long as --duration says', { skip: NEEDS_FFMPEG }, async () => {
@@ -118,7 +191,7 @@ test('genres download the models first, when they\'re missing, unless --no-downl
     assert.strictEqual(fetched.status, 0)
     assert.match(fetched.stderr, /downloaded discogs-effnet-bsdynamic-1\.onnx/)
     assert.strictEqual(JSON.parse(fetched.stdout).styles.length, 5)
-    assert.strictEqual(source.asked.length, 5)
+    assert.strictEqual(source.asked.length, FILES.length)
   } finally {
     source.close()
     folder.remove()
